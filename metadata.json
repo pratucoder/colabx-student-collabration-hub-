@@ -1,0 +1,6 @@
+{
+  "name": "CampusConnect",
+  "description": "Verified student collaboration hub combining LinkedIn-style student profiles, Discord-style Leader and Club Rooms, temporary Team Rooms, and integrated WebRTC video meetings.",
+  "requestFramePermissions": ["camera", "microphone", "display-capture"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
