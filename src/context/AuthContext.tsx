@@ -30,6 +30,8 @@ interface AuthContextValue {
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
+const SESSION_TOKEN_KEY = 'cc_session_token';
+
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [token, setToken] = useState<string | null>(null);
   const [user, setUser] = useState<AuthUser | null>(null);
@@ -42,6 +44,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const wsSubscribers = useRef<Set<(msg: Record<string, unknown>) => void>>(new Set());
   const activeRoomsRef = useRef<Set<string>>(new Set());
   const customTokenRef = useRef<string | null>(null);
+  const syncingGoogleRef = useRef(false);
 
   const setSessionFromAuthResponse = useCallback(
     (data: {
@@ -54,6 +57,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (data.token) {
         customTokenRef.current = data.token;
         setToken(data.token);
+        try {
+          localStorage.setItem(SESSION_TOKEN_KEY, data.token);
+        } catch {
+          // ignore storage errors
+        }
       }
       setUser(data.user);
       setProfile(data.profile);
@@ -79,37 +87,84 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, [token]);
 
   useEffect(() => {
-    const unsub = onIdTokenChanged(auth, async (fbUser) => {
-      if (customTokenRef.current) {
-        setLoading(false);
-        return;
-      }
-      if (!fbUser) {
-        setToken(null);
-        setUser(null);
-        setProfile(null);
-        setLatestVerification(null);
-        setNeedsRegistration(false);
-        setLoading(false);
-        return;
-      }
+    let cancelled = false;
+    let unsub: (() => void) | undefined;
+
+    const initAuth = async () => {
+      let savedToken: string | null = null;
       try {
-        const idToken = await fbUser.getIdToken();
-        setToken(idToken);
-        const res = await apiFetch<{
-          user: AuthUser;
-          profile: StudentProfile | null;
-          latestVerification: VerificationSummary | null;
-          needsRegistration: boolean;
-        }>('/api/auth/firebase-sync', idToken, { method: 'POST' });
-        setSessionFromAuthResponse(res);
-      } catch (err) {
-        console.error('Firebase auth sync error:', err);
-      } finally {
-        setLoading(false);
+        savedToken = localStorage.getItem(SESSION_TOKEN_KEY);
+      } catch {
+        savedToken = null;
       }
-    });
-    return () => unsub();
+
+      if (savedToken) {
+        try {
+          customTokenRef.current = savedToken;
+          const res = await apiFetch<{
+            user: AuthUser;
+            profile: StudentProfile | null;
+            latestVerification: VerificationSummary | null;
+            needsRegistration: boolean;
+          }>('/api/auth/me', savedToken);
+          if (!cancelled) {
+            setToken(savedToken);
+            setUser(res.user);
+            setProfile(res.profile);
+            setLatestVerification(res.latestVerification);
+            setNeedsRegistration(res.needsRegistration);
+            setLoading(false);
+          }
+        } catch {
+          customTokenRef.current = null;
+          try {
+            localStorage.removeItem(SESSION_TOKEN_KEY);
+          } catch {
+            // ignore
+          }
+        }
+      }
+
+      unsub = onIdTokenChanged(auth, async (fbUser) => {
+        if (cancelled || customTokenRef.current || syncingGoogleRef.current) {
+          if (!cancelled && !syncingGoogleRef.current) setLoading(false);
+          return;
+        }
+        if (!fbUser) {
+          setToken(null);
+          setUser(null);
+          setProfile(null);
+          setLatestVerification(null);
+          setNeedsRegistration(false);
+          setLoading(false);
+          return;
+        }
+        try {
+          const idToken = await fbUser.getIdToken();
+          setToken(idToken);
+          const res = await apiFetch<{
+            user: AuthUser;
+            profile: StudentProfile | null;
+            latestVerification: VerificationSummary | null;
+            needsRegistration: boolean;
+          }>('/api/auth/firebase-sync', idToken, { method: 'POST' });
+          if (!cancelled) {
+            setSessionFromAuthResponse(res);
+          }
+        } catch (err) {
+          console.error('Firebase auth sync error:', err);
+        } finally {
+          if (!cancelled) setLoading(false);
+        }
+      });
+    };
+
+    void initAuth();
+
+    return () => {
+      cancelled = true;
+      if (unsub) unsub();
+    };
   }, [setSessionFromAuthResponse]);
 
   // Real-time WebSocket connection
@@ -180,20 +235,35 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const signInWithGoogle = useCallback(async () => {
     customTokenRef.current = null;
-    const cred = await signInWithPopup(auth, googleAuthProvider);
-    const idToken = await cred.user.getIdToken();
-    setToken(idToken);
-    const res = await apiFetch<{
-      user: AuthUser;
-      profile: StudentProfile | null;
-      latestVerification: VerificationSummary | null;
-      needsRegistration: boolean;
-    }>('/api/auth/firebase-sync', idToken, { method: 'POST' });
-    setSessionFromAuthResponse(res);
+    try {
+      localStorage.removeItem(SESSION_TOKEN_KEY);
+    } catch {
+      // ignore
+    }
+    syncingGoogleRef.current = true;
+    try {
+      const cred = await signInWithPopup(auth, googleAuthProvider);
+      const idToken = await cred.user.getIdToken();
+      setToken(idToken);
+      const res = await apiFetch<{
+        user: AuthUser;
+        profile: StudentProfile | null;
+        latestVerification: VerificationSummary | null;
+        needsRegistration: boolean;
+      }>('/api/auth/firebase-sync', idToken, { method: 'POST' });
+      setSessionFromAuthResponse(res);
+    } finally {
+      syncingGoogleRef.current = false;
+    }
   }, [setSessionFromAuthResponse]);
 
   const signOut = useCallback(async () => {
     customTokenRef.current = null;
+    try {
+      localStorage.removeItem(SESSION_TOKEN_KEY);
+    } catch {
+      // ignore
+    }
     setToken(null);
     setUser(null);
     setProfile(null);

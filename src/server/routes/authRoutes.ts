@@ -110,6 +110,9 @@ authRouter.post(
       }
 
       const normalizedEmail = String(email).trim().toLowerCase();
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
+        return res.status(400).json({ error: 'Please enter a valid college email address.' });
+      }
       const normalizedPrn = String(prnNumber).trim();
 
       const existingByEmail = await db
@@ -216,16 +219,22 @@ authRouter.post('/login', authLimiter, async (req, res) => {
       }
     }
 
-    if (!userRow || !userRow.passwordHash) {
-      return res.status(401).json({ error: 'Invalid credentials. Check your email/PRN or password.' });
+    if (!userRow) {
+      return res.status(401).json({ error: 'Invalid credentials. No account found for that email or PRN.' });
     }
 
     if (userRow.isSuspended) {
       return res.status(403).json({ error: 'This account has been suspended by an administrator.' });
     }
 
+    if (!userRow.passwordHash) {
+      return res.status(401).json({
+        error: 'This account was created with Google Sign-In. Please click "Continue with Google" to sign in.',
+      });
+    }
+
     if (!verifyPassword(String(password), userRow.passwordHash)) {
-      return res.status(401).json({ error: 'Invalid credentials. Check your email/PRN or password.' });
+      return res.status(401).json({ error: 'Invalid password. Please check your credentials and try again.' });
     }
 
     const token = signSessionToken({

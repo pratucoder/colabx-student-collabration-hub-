@@ -3,6 +3,7 @@
   "appId": "1:766159088260:web:834e0515edcac63ad930d1",
   "apiKey": "AIzaSyDKmhc0P8tOK6qeaRA57LOONFjG7RF8TiM",
   "authDomain": "civic-cave-t1w5c.firebaseapp.com",
+  "firestoreDatabaseId": "ai-studio-colabxstudentcol-dc36c00a-d616-4a86-bfc1-121068be81fc",
   "storageBucket": "civic-cave-t1w5c.firebasestorage.app",
   "messagingSenderId": "766159088260",
   "measurementId": "",

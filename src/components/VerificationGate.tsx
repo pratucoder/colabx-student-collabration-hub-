@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { AlertCircle, Clock, FileUp, LogOut, RefreshCw, ShieldAlert } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.tsx';
+import { syncStudentToFirestore } from '../lib/firebase.ts';
 
 export const VerificationGate: React.FC = () => {
   const { user, profile, latestVerification, needsRegistration, token, setSessionFromAuthResponse, refreshMe, signOut } =
@@ -40,8 +41,16 @@ export const VerificationGate: React.FC = () => {
         headers: token ? { Authorization: `Bearer ${token}` } : {},
         body: fd,
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Submission failed.');
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error((data as { error?: string }).error || `Submission failed (${res.status}).`);
+      await syncStudentToFirestore({
+        fullName: fullName.trim(),
+        email: user?.email || '',
+        collegeName: collegeName.trim(),
+        branch: branch.trim(),
+        academicYear,
+        prnNumber: prnNumber.trim(),
+      }).catch((fsErr) => console.warn('Firestore sync notice:', fsErr));
       setSessionFromAuthResponse({ ...data, needsRegistration: false });
       setIdCardFile(null);
     } catch (err) {

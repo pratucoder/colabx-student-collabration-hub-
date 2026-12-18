@@ -1,0 +1,173 @@
+{
+  "entities": {
+    "StudentPublicProfile": {
+      "title": "StudentPublicProfile",
+      "description": "Publicly visible verified student profile metadata without PII.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "fullName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "collegeName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "branch": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "academicYear": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "verificationStatus": {
+          "type": "string",
+          "enum": ["pending", "approved", "rejected"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "fullName",
+        "collegeName",
+        "branch",
+        "academicYear",
+        "verificationStatus",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "StudentPrivateAccount": {
+      "title": "StudentPrivateAccount",
+      "description": "Owner-only PII record storing student email and PRN number.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 254
+        },
+        "prnNumber": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "prnNumber", "createdAt", "updatedAt"]
+    },
+    "StudentVerification": {
+      "title": "StudentVerification",
+      "description": "Student verification submission record tied to authenticated owner.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "submittedName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "submittedPrn": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "submittedCollege": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "submittedBranch": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "submittedYear": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "approved", "rejected"]
+        },
+        "statusMessage": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 400
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "userId",
+        "submittedName",
+        "submittedPrn",
+        "submittedCollege",
+        "submittedBranch",
+        "submittedYear",
+        "status",
+        "statusMessage",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/StudentPublicProfile" },
+      "description": "Public student profile metadata keyed by Firebase Auth UID."
+    },
+    "/users/{userId}/private/{docId}": {
+      "schema": { "$ref": "#/entities/StudentPrivateAccount" },
+      "description": "Isolated PII subcollection (email, PRN) readable and writable only by owner or admin."
+    },
+    "/verifications/{userId}": {
+      "schema": { "$ref": "#/entities/StudentVerification" },
+      "description": "Student ID verification submission and review status keyed by Firebase Auth UID."
+    }
+  }
+}

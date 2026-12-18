@@ -1,0 +1,213 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isSignedIn() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
+        request.auth.token.email == 'connect.pratikshak@gmail.com'
+      );
+    }
+
+    function isValidStudentPublicProfile(data) {
+      return data.keys().hasAll([
+        'uid',
+        'fullName',
+        'collegeName',
+        'branch',
+        'academicYear',
+        'verificationStatus',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'uid',
+        'fullName',
+        'collegeName',
+        'branch',
+        'academicYear',
+        'verificationStatus',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      isValidId(data.uid) &&
+      data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 120 &&
+      data.collegeName is string && data.collegeName.size() >= 1 && data.collegeName.size() <= 160 &&
+      data.branch is string && data.branch.size() >= 1 && data.branch.size() <= 120 &&
+      data.academicYear is string && data.academicYear.size() >= 1 && data.academicYear.size() <= 60 &&
+      data.verificationStatus in ['pending', 'approved', 'rejected'] &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidStudentPrivateAccount(data) {
+      return data.keys().hasAll(['uid', 'email', 'prnNumber', 'createdAt', 'updatedAt']) &&
+      data.keys().hasOnly(['uid', 'email', 'prnNumber', 'createdAt', 'updatedAt']) &&
+      isValidId(data.uid) &&
+      data.email is string && data.email.size() >= 3 && data.email.size() <= 254 &&
+      data.prnNumber is string && data.prnNumber.size() >= 1 && data.prnNumber.size() <= 64 &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidStudentVerification(data) {
+      return data.keys().hasAll([
+        'userId',
+        'submittedName',
+        'submittedPrn',
+        'submittedCollege',
+        'submittedBranch',
+        'submittedYear',
+        'status',
+        'statusMessage',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'userId',
+        'submittedName',
+        'submittedPrn',
+        'submittedCollege',
+        'submittedBranch',
+        'submittedYear',
+        'status',
+        'statusMessage',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      isValidId(data.userId) &&
+      data.submittedName is string && data.submittedName.size() >= 1 && data.submittedName.size() <= 120 &&
+      data.submittedPrn is string && data.submittedPrn.size() >= 1 && data.submittedPrn.size() <= 64 &&
+      data.submittedCollege is string && data.submittedCollege.size() >= 1 && data.submittedCollege.size() <= 160 &&
+      data.submittedBranch is string && data.submittedBranch.size() >= 1 && data.submittedBranch.size() <= 120 &&
+      data.submittedYear is string && data.submittedYear.size() >= 1 && data.submittedYear.size() <= 60 &&
+      data.status in ['pending', 'approved', 'rejected'] &&
+      data.statusMessage is string && data.statusMessage.size() >= 1 && data.statusMessage.size() <= 400 &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+      allow list: if isSignedIn() && (resource.data.uid == request.auth.uid || isAdmin());
+      allow create: if isSignedIn() &&
+        isValidId(userId) &&
+        request.auth.uid == userId &&
+        isValidStudentPublicProfile(incoming()) &&
+        incoming().uid == userId &&
+        incoming().verificationStatus == 'pending' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isSignedIn() &&
+        isValidId(userId) &&
+        isValidStudentPublicProfile(incoming()) && (
+          isAdmin() || (
+            request.auth.uid == userId &&
+            incoming().uid == existing().uid &&
+            incoming().createdAt == existing().createdAt &&
+            incoming().updatedAt == request.time &&
+            incoming().verificationStatus == existing().verificationStatus &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'fullName',
+              'collegeName',
+              'branch',
+              'academicYear',
+              'updatedAt'
+            ])
+          )
+        );
+      allow delete: if false;
+
+      match /private/{docId} {
+        allow get: if isSignedIn() && isValidId(userId) && isValidId(docId) && docId == 'account' && (request.auth.uid == userId || isAdmin());
+        allow list: if isSignedIn() && isValidId(userId) && (resource.data.uid == request.auth.uid || isAdmin());
+        allow create: if isSignedIn() &&
+          isValidId(userId) &&
+          isValidId(docId) &&
+          docId == 'account' &&
+          request.auth.uid == userId &&
+          exists(/databases/$(database)/documents/users/$(userId)) &&
+          isValidStudentPrivateAccount(incoming()) &&
+          incoming().uid == userId &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time;
+        allow update: if isSignedIn() &&
+          isValidId(userId) &&
+          isValidId(docId) &&
+          docId == 'account' &&
+          isValidStudentPrivateAccount(incoming()) && (
+            isAdmin() || (
+              request.auth.uid == userId &&
+              incoming().uid == existing().uid &&
+              incoming().createdAt == existing().createdAt &&
+              incoming().updatedAt == request.time &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['email', 'prnNumber', 'updatedAt'])
+            )
+          );
+        allow delete: if false;
+      }
+    }
+
+    match /verifications/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow create: if isSignedIn() &&
+        isValidId(userId) &&
+        request.auth.uid == userId &&
+        exists(/databases/$(database)/documents/users/$(userId)) &&
+        isValidStudentVerification(incoming()) &&
+        incoming().userId == userId &&
+        incoming().status == 'pending' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isSignedIn() &&
+        isValidId(userId) &&
+        isValidStudentVerification(incoming()) && (
+          isAdmin() || (
+            request.auth.uid == userId &&
+            existing().status == 'rejected' &&
+            incoming().userId == existing().userId &&
+            incoming().createdAt == existing().createdAt &&
+            incoming().updatedAt == request.time &&
+            incoming().status == 'pending' &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'submittedName',
+              'submittedPrn',
+              'submittedCollege',
+              'submittedBranch',
+              'submittedYear',
+              'status',
+              'statusMessage',
+              'updatedAt'
+            ])
+          )
+        );
+      allow delete: if false;
+    }
+
+    match /admins/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+      allow list, create, update, delete: if false;
+    }
+  }
+}

@@ -76,8 +76,8 @@ export const AuthPortal: React.FC<AuthPortalProps> = ({ initialMode, onBack }) =
       fd.append('idCard', idCardFile);
 
       const res = await fetch('/api/auth/register', { method: 'POST', body: fd });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Registration failed.');
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error((data as { error?: string }).error || `Registration failed (${res.status}).`);
       setSessionFromAuthResponse(data);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Registration failed.');
