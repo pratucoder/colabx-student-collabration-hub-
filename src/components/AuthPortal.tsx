@@ -1,19 +1,37 @@
 import React, { useEffect, useState } from 'react';
-import { ArrowLeft, ChevronDown, ChevronUp, Eye, EyeOff, FileUp, Lock, ShieldCheck } from 'lucide-react';
+import { ArrowLeft, Eye, EyeOff, FileUp, ShieldCheck } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.tsx';
-import { apiFetch } from '../lib/api.ts';
-import type { AuthUser, StudentProfile, VerificationSummary } from '../types/campus.ts';
 
 interface AuthPortalProps {
   initialMode: 'register' | 'login';
   onBack: () => void;
 }
 
+function formatFirebaseAuthError(err: unknown, fallback: string): string {
+  const code = (err as { code?: string })?.code || '';
+  if (code === 'auth/operation-not-allowed') {
+    return 'Email/Password sign-in is not enabled in Firebase Console yet. Enable it under Authentication -> Sign-in method, or use "Continue with Google".';
+  }
+  if (code === 'auth/email-already-in-use') {
+    return 'An account with this email already exists. Please sign in instead.';
+  }
+  if (code === 'auth/invalid-credential' || code === 'auth/wrong-password' || code === 'auth/user-not-found') {
+    return 'Invalid email or password. Please check your credentials and try again.';
+  }
+  if (code === 'auth/weak-password') {
+    return 'Password must be at least 8 characters long.';
+  }
+  if (code === 'auth/popup-closed-by-user') {
+    return 'Google Sign-In popup was closed before completing sign-in.';
+  }
+  return err instanceof Error ? err.message : fallback;
+}
+
 export const AuthPortal: React.FC<AuthPortalProps> = ({ initialMode, onBack }) => {
-  const { setSessionFromAuthResponse, signInWithGoogle } = useAuth();
+  const { signInWithGoogle, signInWithEmail, registerWithEmail } = useAuth();
   const [mode, setMode] = useState<'register' | 'login'>(initialMode);
-  const [showAdminPasscode, setShowAdminPasscode] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   // Registration form fields
@@ -29,31 +47,17 @@ export const AuthPortal: React.FC<AuthPortalProps> = ({ initialMode, onBack }) =
   const [showPass, setShowPass] = useState(false);
 
   // Login form fields
-  const [identifier, setIdentifier] = useState('');
+  const [loginEmail, setLoginEmail] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
-
-  // Optional Admin passcode login
-  const [adminStatus, setAdminStatus] = useState<{ envConfigured: boolean; isClaimed: boolean } | null>(
-    null
-  );
-  const [adminEmail, setAdminEmail] = useState('');
-  const [adminPasscode, setAdminPasscode] = useState('');
 
   useEffect(() => {
     setMode(initialMode);
   }, [initialMode]);
 
-  useEffect(() => {
-    if (showAdminPasscode && !adminStatus) {
-      apiFetch<{ envConfigured: boolean; isClaimed: boolean }>('/api/auth/admin-setup-status', null)
-        .then(setAdminStatus)
-        .catch(() => {});
-    }
-  }, [showAdminPasscode, adminStatus]);
-
   const handleRegister = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+    setNotice(null);
     if (!idCardFile) {
       setError('Please upload your College ID Card (JPG, PNG, WEBP, or PDF).');
       return;
@@ -64,23 +68,21 @@ export const AuthPortal: React.FC<AuthPortalProps> = ({ initialMode, onBack }) =
     }
     setBusy(true);
     try {
-      const fd = new FormData();
-      fd.append('fullName', fullName);
-      fd.append('email', email);
-      fd.append('collegeName', collegeName);
-      fd.append('branch', branch);
-      fd.append('academicYear', academicYear);
-      fd.append('prnNumber', prnNumber);
-      fd.append('password', password);
-      fd.append('confirmPassword', confirmPassword);
-      fd.append('idCard', idCardFile);
-
-      const res = await fetch('/api/auth/register', { method: 'POST', body: fd });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error((data as { error?: string }).error || `Registration failed (${res.status}).`);
-      setSessionFromAuthResponse(data);
+      const result = await registerWithEmail({
+        fullName,
+        email,
+        collegeName,
+        branch,
+        academicYear,
+        prnNumber,
+        password,
+        idCardFile,
+      });
+      if (result.needsEmailVerify) {
+        setNotice('Account created! Please verify your email address using the link we sent to your inbox.');
+      }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Registration failed.');
+      setError(formatFirebaseAuthError(err, 'Registration failed.'));
     } finally {
       setBusy(false);
     }
@@ -89,20 +91,12 @@ export const AuthPortal: React.FC<AuthPortalProps> = ({ initialMode, onBack }) =
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+    setNotice(null);
     setBusy(true);
     try {
-      const data = await apiFetch<{
-        token: string;
-        user: AuthUser;
-        profile: StudentProfile | null;
-        latestVerification: VerificationSummary | null;
-      }>('/api/auth/login', null, {
-        method: 'POST',
-        body: JSON.stringify({ identifier, password: loginPassword }),
-      });
-      setSessionFromAuthResponse(data);
+      await signInWithEmail(loginEmail, loginPassword);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Sign in failed.');
+      setError(formatFirebaseAuthError(err, 'Sign in failed.'));
     } finally {
       setBusy(false);
     }
@@ -110,35 +104,12 @@ export const AuthPortal: React.FC<AuthPortalProps> = ({ initialMode, onBack }) =
 
   const handleGoogleSignIn = async () => {
     setError(null);
+    setNotice(null);
     setBusy(true);
     try {
       await signInWithGoogle();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Google Sign-In failed.');
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleAdminSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setError(null);
-    setBusy(true);
-    try {
-      const endpoint =
-        adminStatus && !adminStatus.isClaimed ? '/api/auth/admin-claim' : '/api/auth/admin-login';
-      const data = await apiFetch<{
-        token: string;
-        user: AuthUser;
-        profile: StudentProfile | null;
-        latestVerification: VerificationSummary | null;
-      }>(endpoint, null, {
-        method: 'POST',
-        body: JSON.stringify({ email: adminEmail, passcode: adminPasscode }),
-      });
-      setSessionFromAuthResponse(data);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Administrator authentication failed.');
+      setError(formatFirebaseAuthError(err, 'Google Sign-In failed.'));
     } finally {
       setBusy(false);
     }
@@ -174,6 +145,7 @@ export const AuthPortal: React.FC<AuthPortalProps> = ({ initialMode, onBack }) =
                 type="button"
                 onClick={() => {
                   setError(null);
+                  setNotice(null);
                   setMode('login');
                 }}
                 className={`rounded-md px-3.5 py-1.5 text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer ${
@@ -188,6 +160,7 @@ export const AuthPortal: React.FC<AuthPortalProps> = ({ initialMode, onBack }) =
                 type="button"
                 onClick={() => {
                   setError(null);
+                  setNotice(null);
                   setMode('register');
                 }}
                 className={`rounded-md px-3.5 py-1.5 text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer ${
@@ -206,6 +179,11 @@ export const AuthPortal: React.FC<AuthPortalProps> = ({ initialMode, onBack }) =
               {error}
             </div>
           )}
+          {notice && (
+            <div className="mt-5 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800 dark:border-emerald-900/50 dark:bg-emerald-950/40 dark:text-emerald-300">
+              {notice}
+            </div>
+          )}
 
           {mode === 'login' && (
             <div className="mt-6 space-y-5">
@@ -219,20 +197,20 @@ export const AuthPortal: React.FC<AuthPortalProps> = ({ initialMode, onBack }) =
               </button>
 
               <div className="relative py-1 text-center text-xs text-slate-400">
-                <span className="bg-white px-3 dark:bg-slate-900">or sign in with Email / PRN</span>
+                <span className="bg-white px-3 dark:bg-slate-900">or sign in with Email</span>
               </div>
 
               <form onSubmit={handleLogin} className="space-y-4">
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
-                    Email Address or PRN Number
+                    Email Address
                   </label>
                   <input
-                    type="text"
+                    type="email"
                     required
-                    value={identifier}
-                    onChange={(e) => setIdentifier(e.target.value)}
-                    placeholder="student@college.edu or PRN"
+                    value={loginEmail}
+                    onChange={(e) => setLoginEmail(e.target.value)}
+                    placeholder="student@college.edu"
                     className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-blue-600 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-white"
                   />
                 </div>
@@ -257,63 +235,11 @@ export const AuthPortal: React.FC<AuthPortalProps> = ({ initialMode, onBack }) =
                 </button>
               </form>
 
-              <div className="border-t border-slate-200 pt-4 dark:border-slate-800">
-                <button
-                  type="button"
-                  onClick={() => setShowAdminPasscode((v) => !v)}
-                  className="flex w-full items-center justify-between text-xs font-semibold text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200 cursor-pointer"
-                >
-                  <span className="inline-flex items-center gap-1.5">
-                    <ShieldCheck className="h-3.5 w-3.5" />
-                    Administrator Passcode Sign-In
-                  </span>
-                  {showAdminPasscode ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
-                </button>
-
-                {showAdminPasscode && (
-                  <form onSubmit={handleAdminSubmit} className="mt-4 space-y-3 rounded-lg border border-slate-200 bg-slate-50 p-4 dark:border-slate-800 dark:bg-slate-950">
-                    <p className="text-xs text-slate-600 dark:text-slate-400">
-                      {adminStatus && !adminStatus.isClaimed
-                        ? 'First-run setup: claim your administrator email and passcode below.'
-                        : 'Sign in with your administrator email and server passcode.'}
-                    </p>
-                    <input
-                      type="email"
-                      required
-                      value={adminEmail}
-                      onChange={(e) => setAdminEmail(e.target.value)}
-                      placeholder="admin@campusconnect.edu"
-                      className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-blue-600 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-white"
-                    />
-                    <div className="relative">
-                      <input
-                        type="password"
-                        required
-                        minLength={8}
-                        value={adminPasscode}
-                        onChange={(e) => setAdminPasscode(e.target.value)}
-                        placeholder={
-                          adminStatus && !adminStatus.isClaimed
-                            ? 'Set initial admin passcode (min 8 chars)'
-                            : 'Administrator passcode'
-                        }
-                        className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 pl-9 text-sm text-slate-900 focus:border-blue-600 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-white"
-                      />
-                      <Lock className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
-                    </div>
-                    <button
-                      type="submit"
-                      disabled={busy}
-                      className="w-full rounded-lg bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-60 cursor-pointer dark:bg-blue-600"
-                    >
-                      {busy
-                        ? 'Verifying...'
-                        : adminStatus && !adminStatus.isClaimed
-                        ? 'Claim Administrator Access'
-                        : 'Sign In as Administrator'}
-                    </button>
-                  </form>
-                )}
+              <div className="flex items-start gap-2 rounded-lg border border-slate-200 bg-slate-50 px-4 py-3 text-xs text-slate-600 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-400">
+                <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-indigo-800 dark:text-blue-400" />
+                <span>
+                  Administrators sign in using <strong>Continue with Google</strong> with the authorized platform admin account.
+                </span>
               </div>
             </div>
           )}
@@ -452,7 +378,7 @@ export const AuthPortal: React.FC<AuthPortalProps> = ({ initialMode, onBack }) =
                     Confirm Password *
                   </label>
                   <input
-                    type={showPass ? 'text' : 'password'}
+                    type="password"
                     required
                     minLength={8}
                     value={confirmPassword}

@@ -14,7 +14,7 @@ import {
   Video,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext.tsx';
-import { apiFetch, protectedFileUrl } from '../../lib/api.ts';
+import { apiFetch, apiFormFetch, protectedFileUrl } from '../../lib/api.ts';
 import type { ChatMessage, MeetingItem, PublicStudent } from '../../types/campus.ts';
 import { Avatar } from '../shared/Avatar.tsx';
 import { VideoMeetingRoom } from './VideoMeetingRoom.tsx';
@@ -274,15 +274,23 @@ export const TeamRoomsView: React.FC<{ initialTeamId?: number | null }> = ({ ini
     const fd = new FormData();
     fd.append('content', msgText.trim());
     if (msgFile) fd.append('file', msgFile);
-    const res = await fetch(`/api/teams/${selectedTeamId}/messages`, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${token}` },
-      body: fd,
-    });
+    const res = await apiFormFetch(`/api/teams/${selectedTeamId}/messages`, token, fd);
     const data = await res.json();
     if (!res.ok) {
       setError(data.error || 'Could not send message.');
       return;
+    }
+    if (data.message) {
+      setDetail((prev) =>
+        prev
+          ? {
+              ...prev,
+              messages: prev.messages.some((m) => m.id === data.message.id)
+                ? prev.messages
+                : [...prev.messages, data.message as ChatMessage],
+            }
+          : prev
+      );
     }
     setMsgText('');
     setMsgFile(null);

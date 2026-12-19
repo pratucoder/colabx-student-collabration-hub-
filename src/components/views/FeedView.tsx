@@ -13,7 +13,7 @@ import {
   Share2,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext.tsx';
-import { apiFetch, protectedFileUrl } from '../../lib/api.ts';
+import { apiFetch, apiFormFetch, protectedFileUrl } from '../../lib/api.ts';
 import type { CertificateItem, FeedPost } from '../../types/campus.ts';
 import { Avatar } from '../shared/Avatar.tsx';
 
@@ -73,11 +73,7 @@ export const FeedView: React.FC<FeedViewProps> = ({ onViewStudent }) => {
       if (certificateId) fd.append('certificateId', certificateId);
       if (mediaFile) fd.append('media', mediaFile);
 
-      const res = await fetch('/api/posts', {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${token}` },
-        body: fd,
-      });
+      const res = await apiFormFetch('/api/posts', token, fd);
       if (res.ok) {
         setContent('');
         setGithubLink('');
@@ -85,6 +81,9 @@ export const FeedView: React.FC<FeedViewProps> = ({ onViewStudent }) => {
         setCertificateId('');
         setMediaFile(null);
         await loadFeed();
+      } else {
+        const errData = await res.json().catch(() => ({}));
+        setNotice(errData.error || 'Could not publish post.');
       }
     } finally {
       setPosting(false);

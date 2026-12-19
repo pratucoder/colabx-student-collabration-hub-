@@ -1,6 +1,6 @@
 import type { Server as HttpServer } from 'node:http';
 import { WebSocket, WebSocketServer } from 'ws';
-import { authenticateBearerToken, type AuthenticatedUser } from './authMiddleware.ts';
+import { authenticateFirebaseToken, type AuthenticatedUser } from './authMiddleware.ts';
 
 interface SocketMeta {
   ws: WebSocket;
@@ -12,7 +12,20 @@ interface SocketMeta {
 class WsHub {
   private sockets = new Set<SocketMeta>();
   private userSockets = new Map<number, Set<SocketMeta>>();
-  private meetingRooms = new Map<string, Map<number, { userId: number; name: string; socket: SocketMeta; audioOn: boolean; videoOn: boolean; screenSharing: boolean }>>();
+  private meetingRooms = new Map<
+    string,
+    Map<
+      number,
+      {
+        userId: number;
+        name: string;
+        socket: SocketMeta;
+        audioOn: boolean;
+        videoOn: boolean;
+        screenSharing: boolean;
+      }
+    >
+  >();
 
   attach(server: HttpServer) {
     const wss = new WebSocketServer({ server, path: '/ws' });
@@ -24,8 +37,8 @@ class WsHub {
         try {
           const msg = JSON.parse(raw.toString());
           if (msg.type === 'auth' && typeof msg.token === 'string') {
-            const user = await authenticateBearerToken(msg.token);
-            if (!user || user.isSuspended) {
+            const user = await authenticateFirebaseToken(msg.token);
+            if (!user) {
               ws.send(JSON.stringify({ type: 'auth:error', error: 'Unauthorized' }));
               ws.close();
               return;
@@ -44,7 +57,10 @@ class WsHub {
                 onlineUserIds: Array.from(this.userSockets.keys()),
               })
             );
-            this.broadcastAll({ type: 'presence:update', onlineUserIds: Array.from(this.userSockets.keys()) });
+            this.broadcastAll({
+              type: 'presence:update',
+              onlineUserIds: Array.from(this.userSockets.keys()),
+            });
             return;
           }
 
@@ -60,7 +76,6 @@ class WsHub {
             return;
           }
 
-          // WebRTC Meeting Signaling
           if (msg.type === 'rtc:join' && typeof msg.meetingSlug === 'string') {
             const slug = msg.meetingSlug;
             meta.meetingSlug = slug;
@@ -70,7 +85,7 @@ class WsHub {
             const room = this.meetingRooms.get(slug)!;
             const participant = {
               userId: meta.user.id,
-              name: meta.user.profile?.fullName || meta.user.email,
+              name: typeof msg.displayName === 'string' && msg.displayName.trim() ? msg.displayName.trim() : meta.user.name,
               socket: meta,
               audioOn: msg.audioOn !== false,
               videoOn: msg.videoOn !== false,
@@ -159,7 +174,7 @@ class WsHub {
                   type: msg.type,
                   meetingSlug: meta.meetingSlug,
                   fromUserId: meta.user.id,
-                  fromName: meta.user.profile?.fullName || meta.user.email,
+                  fromName: meta.user.name,
                   sdp: msg.sdp,
                   candidate: msg.candidate,
                 })
@@ -182,7 +197,10 @@ class WsHub {
             this.userSockets.delete(meta.user.id);
           }
         }
-        this.broadcastAll({ type: 'presence:update', onlineUserIds: Array.from(this.userSockets.keys()) });
+        this.broadcastAll({
+          type: 'presence:update',
+          onlineUserIds: Array.from(this.userSockets.keys()),
+        });
       });
     });
   }
@@ -209,30 +227,6 @@ class WsHub {
       }
     }
     meta.meetingSlug = null;
-  }
-
-  getOnlineUserIds(): number[] {
-    return Array.from(this.userSockets.keys());
-  }
-
-  sendToUser(userId: number, payload: unknown) {
-    const set = this.userSockets.get(userId);
-    if (!set) return;
-    const text = JSON.stringify(payload);
-    for (const meta of set) {
-      if (meta.ws.readyState === WebSocket.OPEN) {
-        meta.ws.send(text);
-      }
-    }
-  }
-
-  broadcastToRoom(roomKey: string, payload: unknown) {
-    const text = JSON.stringify(payload);
-    for (const meta of this.sockets) {
-      if (meta.rooms.has(roomKey) && meta.ws.readyState === WebSocket.OPEN) {
-        meta.ws.send(text);
-      }
-    }
   }
 
   broadcastAll(payload: unknown) {

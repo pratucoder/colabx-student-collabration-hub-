@@ -1,8 +1,33 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
-import { onIdTokenChanged, signInWithPopup, signOut as firebaseSignOut } from 'firebase/auth';
-import { auth, googleAuthProvider } from '../lib/firebase.ts';
-import { apiFetch } from '../lib/api.ts';
+import {
+  createUserWithEmailAndPassword,
+  onIdTokenChanged,
+  sendEmailVerification,
+  signInWithEmailAndPassword,
+  signInWithPopup,
+  signOut as firebaseSignOut,
+  updateProfile,
+} from 'firebase/auth';
+import { doc, serverTimestamp, setDoc } from 'firebase/firestore';
+import { auth, firestoreDb, googleAuthProvider } from '../lib/firebase.ts';
+import {
+  defaultNotificationPrefs,
+  ensureAuthSessionDocs,
+  uidToNumericId,
+  uploadBinaryFile,
+} from '../lib/firestoreCore.ts';
 import type { AuthUser, StudentProfile, VerificationSummary } from '../types/campus.ts';
+
+interface RegisterParams {
+  fullName: string;
+  email: string;
+  collegeName: string;
+  branch: string;
+  academicYear: string;
+  prnNumber: string;
+  password: string;
+  idCardFile: File;
+}
 
 interface AuthContextValue {
   token: string | null;
@@ -10,19 +35,16 @@ interface AuthContextValue {
   profile: StudentProfile | null;
   latestVerification: VerificationSummary | null;
   needsRegistration: boolean;
+  emailUnverified: boolean;
   loading: boolean;
   onlineUserIds: number[];
   ws: WebSocket | null;
   wsSubscribers: React.MutableRefObject<Set<(msg: Record<string, unknown>) => void>>;
   refreshMe: () => Promise<void>;
-  setSessionFromAuthResponse: (data: {
-    token?: string;
-    user: AuthUser;
-    profile: StudentProfile | null;
-    latestVerification: VerificationSummary | null;
-    needsRegistration?: boolean;
-  }) => void;
   signInWithGoogle: () => Promise<void>;
+  signInWithEmail: (email: string, password: string) => Promise<void>;
+  registerWithEmail: (params: RegisterParams) => Promise<{ needsEmailVerify: boolean }>;
+  resendVerificationEmail: () => Promise<void>;
   signOut: () => Promise<void>;
   subscribeRoom: (roomKey: string) => void;
   unsubscribeRoom: (roomKey: string) => void;
@@ -30,146 +52,81 @@ interface AuthContextValue {
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
-const SESSION_TOKEN_KEY = 'cc_session_token';
-
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [token, setToken] = useState<string | null>(null);
   const [user, setUser] = useState<AuthUser | null>(null);
   const [profile, setProfile] = useState<StudentProfile | null>(null);
   const [latestVerification, setLatestVerification] = useState<VerificationSummary | null>(null);
   const [needsRegistration, setNeedsRegistration] = useState(false);
+  const [emailUnverified, setEmailUnverified] = useState(false);
   const [loading, setLoading] = useState(true);
   const [onlineUserIds, setOnlineUserIds] = useState<number[]>([]);
   const [wsInstance, setWsInstance] = useState<WebSocket | null>(null);
   const wsSubscribers = useRef<Set<(msg: Record<string, unknown>) => void>>(new Set());
   const activeRoomsRef = useRef<Set<string>>(new Set());
-  const customTokenRef = useRef<string | null>(null);
-  const syncingGoogleRef = useRef(false);
 
-  const setSessionFromAuthResponse = useCallback(
-    (data: {
-      token?: string;
-      user: AuthUser;
-      profile: StudentProfile | null;
-      latestVerification: VerificationSummary | null;
-      needsRegistration?: boolean;
-    }) => {
-      if (data.token) {
-        customTokenRef.current = data.token;
-        setToken(data.token);
-        try {
-          localStorage.setItem(SESSION_TOKEN_KEY, data.token);
-        } catch {
-          // ignore storage errors
-        }
-      }
-      setUser(data.user);
-      setProfile(data.profile);
-      setLatestVerification(data.latestVerification);
-      setNeedsRegistration(Boolean(data.needsRegistration));
-    },
-    []
-  );
+  const applySession = useCallback(async () => {
+    const fbUser = auth.currentUser;
+    if (!fbUser) {
+      setToken(null);
+      setUser(null);
+      setProfile(null);
+      setLatestVerification(null);
+      setNeedsRegistration(false);
+      setEmailUnverified(false);
+      return;
+    }
+    const idToken = await fbUser.getIdToken();
+    setToken(idToken);
+    setEmailUnverified(!fbUser.emailVerified);
+    const snap = await ensureAuthSessionDocs();
+    if (snap) {
+      setUser(snap.user);
+      setProfile(snap.profile);
+      setLatestVerification(snap.latestVerification);
+      setNeedsRegistration(Boolean(snap.needsRegistration));
+    }
+  }, []);
 
   const refreshMe = useCallback(async () => {
-    const activeToken = customTokenRef.current || token;
-    if (!activeToken) return;
-    const data = await apiFetch<{
-      user: AuthUser;
-      profile: StudentProfile | null;
-      latestVerification: VerificationSummary | null;
-      needsRegistration: boolean;
-    }>('/api/auth/me', activeToken);
-    setUser(data.user);
-    setProfile(data.profile);
-    setLatestVerification(data.latestVerification);
-    setNeedsRegistration(data.needsRegistration);
-  }, [token]);
+    if (auth.currentUser) {
+      await auth.currentUser.reload().catch(() => {});
+      await auth.currentUser.getIdToken(true).catch(() => {});
+    }
+    await applySession();
+  }, [applySession]);
 
   useEffect(() => {
     let cancelled = false;
-    let unsub: (() => void) | undefined;
-
-    const initAuth = async () => {
-      let savedToken: string | null = null;
+    const unsub = onIdTokenChanged(auth, async (fbUser) => {
+      if (cancelled) return;
+      if (!fbUser) {
+        setToken(null);
+        setUser(null);
+        setProfile(null);
+        setLatestVerification(null);
+        setNeedsRegistration(false);
+        setEmailUnverified(false);
+        setLoading(false);
+        return;
+      }
       try {
-        savedToken = localStorage.getItem(SESSION_TOKEN_KEY);
-      } catch {
-        savedToken = null;
+        await applySession();
+      } catch (err) {
+        console.error('Firestore auth hydration error:', err);
+      } finally {
+        if (!cancelled) setLoading(false);
       }
-
-      if (savedToken) {
-        try {
-          customTokenRef.current = savedToken;
-          const res = await apiFetch<{
-            user: AuthUser;
-            profile: StudentProfile | null;
-            latestVerification: VerificationSummary | null;
-            needsRegistration: boolean;
-          }>('/api/auth/me', savedToken);
-          if (!cancelled) {
-            setToken(savedToken);
-            setUser(res.user);
-            setProfile(res.profile);
-            setLatestVerification(res.latestVerification);
-            setNeedsRegistration(res.needsRegistration);
-            setLoading(false);
-          }
-        } catch {
-          customTokenRef.current = null;
-          try {
-            localStorage.removeItem(SESSION_TOKEN_KEY);
-          } catch {
-            // ignore
-          }
-        }
-      }
-
-      unsub = onIdTokenChanged(auth, async (fbUser) => {
-        if (cancelled || customTokenRef.current || syncingGoogleRef.current) {
-          if (!cancelled && !syncingGoogleRef.current) setLoading(false);
-          return;
-        }
-        if (!fbUser) {
-          setToken(null);
-          setUser(null);
-          setProfile(null);
-          setLatestVerification(null);
-          setNeedsRegistration(false);
-          setLoading(false);
-          return;
-        }
-        try {
-          const idToken = await fbUser.getIdToken();
-          setToken(idToken);
-          const res = await apiFetch<{
-            user: AuthUser;
-            profile: StudentProfile | null;
-            latestVerification: VerificationSummary | null;
-            needsRegistration: boolean;
-          }>('/api/auth/firebase-sync', idToken, { method: 'POST' });
-          if (!cancelled) {
-            setSessionFromAuthResponse(res);
-          }
-        } catch (err) {
-          console.error('Firebase auth sync error:', err);
-        } finally {
-          if (!cancelled) setLoading(false);
-        }
-      });
-    };
-
-    void initAuth();
-
+    });
     return () => {
       cancelled = true;
-      if (unsub) unsub();
+      unsub();
     };
-  }, [setSessionFromAuthResponse]);
+  }, [applySession]);
 
-  // Real-time WebSocket connection
+  // Real-time WebSocket connection for presence & WebRTC signaling
   useEffect(() => {
-    if (!token || !user) {
+    if (!token || !user || !auth.currentUser?.emailVerified) {
       if (wsInstance) {
         wsInstance.close();
         setWsInstance(null);
@@ -191,9 +148,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     ws.onmessage = (event) => {
       try {
         const parsed = JSON.parse(event.data);
-        if (parsed.type === 'auth:ok' && Array.isArray(parsed.onlineUserIds)) {
-          setOnlineUserIds(parsed.onlineUserIds);
-        } else if (parsed.type === 'presence:update' && Array.isArray(parsed.onlineUserIds)) {
+        if (
+          (parsed.type === 'auth:ok' || parsed.type === 'presence:update') &&
+          Array.isArray(parsed.onlineUserIds)
+        ) {
           setOnlineUserIds(parsed.onlineUserIds);
         }
         for (const cb of wsSubscribers.current) {
@@ -234,46 +192,90 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   );
 
   const signInWithGoogle = useCallback(async () => {
-    customTokenRef.current = null;
-    try {
-      localStorage.removeItem(SESSION_TOKEN_KEY);
-    } catch {
-      // ignore
+    await signInWithPopup(auth, googleAuthProvider);
+    await applySession();
+  }, [applySession]);
+
+  const signInWithEmail = useCallback(
+    async (email: string, password: string) => {
+      await signInWithEmailAndPassword(auth, email.trim(), password);
+      await applySession();
+    },
+    [applySession]
+  );
+
+  const registerWithEmail = useCallback(
+    async (params: RegisterParams): Promise<{ needsEmailVerify: boolean }> => {
+      const cred = await createUserWithEmailAndPassword(auth, params.email.trim(), params.password);
+      await updateProfile(cred.user, { displayName: params.fullName.trim() });
+      const uploaded = await uploadBinaryFile(params.idCardFile, 'id_card', 'admin_only');
+      if (!cred.user.emailVerified) {
+        await sendEmailVerification(cred.user).catch(() => {});
+        await applySession();
+        return { needsEmailVerify: true };
+      }
+
+      const uid = cred.user.uid;
+      const numericId = uidToNumericId(uid);
+      await setDoc(doc(firestoreDb, 'users', uid), {
+        uid,
+        numericId,
+        fullName: params.fullName.trim().slice(0, 120),
+        collegeName: params.collegeName.trim().slice(0, 160),
+        branch: params.branch.trim().slice(0, 120),
+        academicYear: params.academicYear.trim().slice(0, 60),
+        verificationStatus: 'pending',
+        role: 'student',
+        isSuspended: false,
+        isClubLeaderVerified: false,
+        isGlobalClubLeader: false,
+        canCreateClub: false,
+        canCreateTeam: false,
+        visibility: 'pending',
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      await setDoc(doc(firestoreDb, 'users', uid, 'private', 'account'), {
+        uid,
+        email: params.email.trim().toLowerCase().slice(0, 254),
+        prnNumber: params.prnNumber.trim().slice(0, 64),
+        notificationPrefs: defaultNotificationPrefs(),
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      await setDoc(doc(firestoreDb, 'verifications', uid), {
+        userId: uid,
+        submittedName: params.fullName.trim().slice(0, 120),
+        submittedPrn: params.prnNumber.trim().slice(0, 64),
+        submittedCollege: params.collegeName.trim().slice(0, 160),
+        submittedBranch: params.branch.trim().slice(0, 120),
+        submittedYear: params.academicYear.trim().slice(0, 60),
+        idCardFileId: uploaded.storageKey,
+        status: 'pending',
+        statusMessage: 'Your College ID card is queued for administrator review.',
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      await applySession();
+      return { needsEmailVerify: false };
+    },
+    [applySession]
+  );
+
+  const resendVerificationEmail = useCallback(async () => {
+    if (auth.currentUser && !auth.currentUser.emailVerified) {
+      await sendEmailVerification(auth.currentUser);
     }
-    syncingGoogleRef.current = true;
-    try {
-      const cred = await signInWithPopup(auth, googleAuthProvider);
-      const idToken = await cred.user.getIdToken();
-      setToken(idToken);
-      const res = await apiFetch<{
-        user: AuthUser;
-        profile: StudentProfile | null;
-        latestVerification: VerificationSummary | null;
-        needsRegistration: boolean;
-      }>('/api/auth/firebase-sync', idToken, { method: 'POST' });
-      setSessionFromAuthResponse(res);
-    } finally {
-      syncingGoogleRef.current = false;
-    }
-  }, [setSessionFromAuthResponse]);
+  }, []);
 
   const signOut = useCallback(async () => {
-    customTokenRef.current = null;
-    try {
-      localStorage.removeItem(SESSION_TOKEN_KEY);
-    } catch {
-      // ignore
-    }
     setToken(null);
     setUser(null);
     setProfile(null);
     setLatestVerification(null);
     setNeedsRegistration(false);
-    try {
-      await firebaseSignOut(auth);
-    } catch {
-      // ignore if signed in via custom session
-    }
+    setEmailUnverified(false);
+    await firebaseSignOut(auth).catch(() => {});
   }, []);
 
   return (
@@ -284,13 +286,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         profile,
         latestVerification,
         needsRegistration,
+        emailUnverified,
         loading,
         onlineUserIds,
         ws: wsInstance,
         wsSubscribers,
         refreshMe,
-        setSessionFromAuthResponse,
         signInWithGoogle,
+        signInWithEmail,
+        registerWithEmail,
+        resendVerificationEmail,
         signOut,
         subscribeRoom,
         unsubscribeRoom,

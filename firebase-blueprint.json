@@ -5,142 +5,98 @@
       "description": "Publicly visible verified student profile metadata without PII.",
       "type": "object",
       "properties": {
-        "uid": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9_\\-]+$"
-        },
-        "fullName": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 120
-        },
-        "collegeName": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 160
-        },
-        "branch": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 120
-        },
-        "academicYear": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 60
-        },
-        "verificationStatus": {
-          "type": "string",
-          "enum": ["pending", "approved", "rejected"]
-        },
-        "createdAt": {
-          "type": "string",
-          "format": "date-time"
-        },
-        "updatedAt": {
-          "type": "string",
-          "format": "date-time"
-        }
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "numericId": { "type": "integer" },
+        "fullName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "collegeName": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "branch": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "academicYear": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "verificationStatus": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "role": { "type": "string", "enum": ["student", "admin"] },
+        "isSuspended": { "type": "boolean" },
+        "isClubLeaderVerified": { "type": "boolean" },
+        "isGlobalClubLeader": { "type": "boolean" },
+        "canCreateClub": { "type": "boolean" },
+        "canCreateTeam": { "type": "boolean" },
+        "avatarFileId": { "type": "string", "maxLength": 128 },
+        "aboutMe": { "type": "string", "maxLength": 2000 },
+        "skills": { "type": "array" },
+        "interests": { "type": "array" },
+        "projects": { "type": "array" },
+        "achievements": { "type": "array" },
+        "githubUrl": { "type": "string", "maxLength": 500 },
+        "linkedinUrl": { "type": "string", "maxLength": 500 },
+        "portfolioUrl": { "type": "string", "maxLength": 500 },
+        "websiteUrl": { "type": "string", "maxLength": 500 },
+        "contactPreferences": { "type": "string", "maxLength": 200 },
+        "visibility": { "type": "string", "enum": ["verified", "pending"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": [
         "uid",
+        "numericId",
         "fullName",
         "collegeName",
         "branch",
         "academicYear",
         "verificationStatus",
+        "role",
+        "isSuspended",
+        "isClubLeaderVerified",
+        "isGlobalClubLeader",
+        "canCreateClub",
+        "canCreateTeam",
+        "visibility",
         "createdAt",
         "updatedAt"
       ]
     },
     "StudentPrivateAccount": {
       "title": "StudentPrivateAccount",
-      "description": "Owner-only PII record storing student email and PRN number.",
+      "description": "Owner-only PII record storing student email, PRN number, and notification preferences.",
       "type": "object",
       "properties": {
-        "uid": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9_\\-]+$"
-        },
-        "email": {
-          "type": "string",
-          "format": "email",
-          "minLength": 3,
-          "maxLength": 254
-        },
-        "prnNumber": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 64
-        },
-        "createdAt": {
-          "type": "string",
-          "format": "date-time"
-        },
-        "updatedAt": {
-          "type": "string",
-          "format": "date-time"
-        }
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "minLength": 3, "maxLength": 254 },
+        "prnNumber": { "type": "string", "maxLength": 64 },
+        "notificationPrefs": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["uid", "email", "prnNumber", "createdAt", "updatedAt"]
+    },
+    "UserRoomMembershipIndex": {
+      "title": "UserRoomMembershipIndex",
+      "description": "Per-user index of joined or invited private leader rooms, clubs, and teams.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "roomType": { "type": "string", "enum": ["leader", "club", "team"] },
+        "roomId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "status": { "type": "string", "enum": ["invited", "pending", "active", "approved", "rejected", "removed"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "roomType", "roomId", "status", "createdAt", "updatedAt"]
     },
     "StudentVerification": {
       "title": "StudentVerification",
       "description": "Student verification submission record tied to authenticated owner.",
       "type": "object",
       "properties": {
-        "userId": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9_\\-]+$"
-        },
-        "submittedName": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 120
-        },
-        "submittedPrn": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 64
-        },
-        "submittedCollege": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 160
-        },
-        "submittedBranch": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 120
-        },
-        "submittedYear": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 60
-        },
-        "status": {
-          "type": "string",
-          "enum": ["pending", "approved", "rejected"]
-        },
-        "statusMessage": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 400
-        },
-        "createdAt": {
-          "type": "string",
-          "format": "date-time"
-        },
-        "updatedAt": {
-          "type": "string",
-          "format": "date-time"
-        }
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "submittedName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "submittedPrn": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "submittedCollege": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "submittedBranch": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "submittedYear": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "idCardFileId": { "type": "string", "maxLength": 128 },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "statusMessage": { "type": "string", "minLength": 1, "maxLength": 400 },
+        "rejectionReason": { "type": "string", "maxLength": 400 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": [
         "userId",
@@ -154,20 +110,393 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "Certificate": {
+      "title": "Certificate",
+      "description": "Student achievement certificate metadata.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "issuingOrg": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "issueDate": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "description": { "type": "string", "maxLength": 1000 },
+        "fileId": { "type": "string", "maxLength": 128 },
+        "visibility": { "type": "string", "enum": ["verified"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "title", "issuingOrg", "issueDate", "description", "fileId", "visibility", "createdAt"]
+    },
+    "CommunityPost": {
+      "title": "CommunityPost",
+      "description": "Verified student community feed post persisted in Firestore.",
+      "type": "object",
+      "properties": {
+        "numericId": { "type": "integer" },
+        "authorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "authorCollege": { "type": "string", "maxLength": 160 },
+        "authorBranch": { "type": "string", "maxLength": 120 },
+        "postType": { "type": "string", "enum": ["update", "project", "certificate", "achievement"] },
+        "content": { "type": "string", "minLength": 1, "maxLength": 4000 },
+        "mediaFileId": { "type": "string", "maxLength": 128 },
+        "certificateId": { "type": "string", "maxLength": 128 },
+        "githubLink": { "type": "string", "maxLength": 500 },
+        "linkedinLink": { "type": "string", "maxLength": 500 },
+        "sharesCount": { "type": "integer" },
+        "visibility": { "type": "string", "enum": ["verified"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "authorId",
+        "authorName",
+        "authorCollege",
+        "authorBranch",
+        "postType",
+        "content",
+        "githubLink",
+        "linkedinLink",
+        "visibility",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PostLike": {
+      "title": "PostLike",
+      "description": "Like toggle record for a community post.",
+      "type": "object",
+      "properties": {
+        "postId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "visibility": { "type": "string", "enum": ["verified"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["postId", "userId", "visibility", "createdAt"]
+    },
+    "SavedPost": {
+      "title": "SavedPost",
+      "description": "Owner-only bookmark for a community post.",
+      "type": "object",
+      "properties": {
+        "postId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["postId", "userId", "createdAt"]
+    },
+    "PostComment": {
+      "title": "PostComment",
+      "description": "Comment on a verified community post.",
+      "type": "object",
+      "properties": {
+        "postId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "content": { "type": "string", "minLength": 1, "maxLength": 1500 },
+        "visibility": { "type": "string", "enum": ["verified"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["postId", "authorId", "authorName", "content", "visibility", "createdAt"]
+    },
+    "Connection": {
+      "title": "Connection",
+      "description": "Peer-to-peer student connection request and status.",
+      "type": "object",
+      "properties": {
+        "requesterId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "recipientId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "participants": { "type": "array" },
+        "status": { "type": "string", "enum": ["pending", "accepted", "rejected"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["requesterId", "recipientId", "participants", "status", "createdAt", "updatedAt"]
+    },
+    "Follower": {
+      "title": "Follower",
+      "description": "One-way student follow relationship.",
+      "type": "object",
+      "properties": {
+        "followerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "followingId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "visibility": { "type": "string", "enum": ["verified"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["followerId", "followingId", "visibility", "createdAt"]
+    },
+    "DirectMessage": {
+      "title": "DirectMessage",
+      "description": "Private 1-to-1 message visible only to its two participants.",
+      "type": "object",
+      "properties": {
+        "pairKey": { "type": "string", "minLength": 1, "maxLength": 260 },
+        "senderId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "recipientId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "participants": { "type": "array" },
+        "content": { "type": "string", "minLength": 1, "maxLength": 4000 },
+        "attachmentFileId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["pairKey", "senderId", "recipientId", "participants", "content", "createdAt"]
+    },
+    "LeaderRoom": {
+      "title": "LeaderRoom",
+      "description": "Discord-style leader collaboration room.",
+      "type": "object",
+      "properties": {
+        "numericId": { "type": "integer" },
+        "creatorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "description": { "type": "string", "minLength": 1, "maxLength": 1500 },
+        "iconFileId": { "type": "string", "maxLength": 128 },
+        "isPrivate": { "type": "boolean" },
+        "allowMemberInvites": { "type": "boolean" },
+        "tags": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["numericId", "creatorId", "name", "description", "isPrivate", "allowMemberInvites", "tags", "createdAt", "updatedAt"]
+    },
+    "RoomChannel": {
+      "title": "RoomChannel",
+      "description": "Channel inside a leader room.",
+      "type": "object",
+      "properties": {
+        "roomId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "channelType": { "type": "string", "enum": ["text", "announcements"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["roomId", "name", "channelType", "createdAt"]
+    },
+    "ClubRoom": {
+      "title": "ClubRoom",
+      "description": "Official campus club room.",
+      "type": "object",
+      "properties": {
+        "numericId": { "type": "integer" },
+        "leaderId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "category": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "collegeAffiliation": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "description": { "type": "string", "minLength": 1, "maxLength": 2000 },
+        "logoFileId": { "type": "string", "maxLength": 128 },
+        "isPrivate": { "type": "boolean" },
+        "isOfficialApproved": { "type": "boolean" },
+        "tags": { "type": "array" },
+        "visibility": { "type": "string", "enum": ["verified"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["numericId", "leaderId", "name", "category", "collegeAffiliation", "description", "isPrivate", "isOfficialApproved", "tags", "visibility", "createdAt", "updatedAt"]
+    },
+    "ClubEvent": {
+      "title": "ClubEvent",
+      "description": "Event hosted by a club room.",
+      "type": "object",
+      "properties": {
+        "clubId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "description": { "type": "string", "maxLength": 2000 },
+        "eventDate": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "location": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["clubId", "title", "description", "eventDate", "location", "createdBy", "createdAt"]
+    },
+    "TeamRoom": {
+      "title": "TeamRoom",
+      "description": "Temporary project collaboration team room.",
+      "type": "object",
+      "properties": {
+        "numericId": { "type": "integer" },
+        "creatorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "teamName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "projectTitle": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "projectDescription": { "type": "string", "minLength": 1, "maxLength": 2000 },
+        "teamObjective": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "maxMembers": { "type": "integer" },
+        "startDate": { "type": "string", "maxLength": 40 },
+        "endDate": { "type": "string", "maxLength": 40 },
+        "category": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "visibility": { "type": "string", "enum": ["public", "private"] },
+        "requiredSkills": { "type": "array" },
+        "status": { "type": "string", "enum": ["active", "completed", "archived"] },
+        "retainArchiveAccess": { "type": "boolean" },
+        "restrictFileUploads": { "type": "boolean" },
+        "tags": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["numericId", "creatorId", "teamName", "projectTitle", "projectDescription", "teamObjective", "maxMembers", "startDate", "endDate", "category", "visibility", "requiredSkills", "status", "retainArchiveAccess", "restrictFileUploads", "tags", "createdAt", "updatedAt"]
+    },
+    "TeamTask": {
+      "title": "TeamTask",
+      "description": "Task board item belonging to a team room.",
+      "type": "object",
+      "properties": {
+        "teamId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "description": { "type": "string", "maxLength": 1500 },
+        "assigneeId": { "type": "string", "maxLength": 128 },
+        "status": { "type": "string", "enum": ["todo", "in_progress", "done"] },
+        "dueDate": { "type": "string", "maxLength": 40 },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["teamId", "title", "description", "status", "createdBy", "createdAt", "updatedAt"]
+    },
+    "RoomMessage": {
+      "title": "RoomMessage",
+      "description": "Message inside a leader room, club room, team room, or meeting.",
+      "type": "object",
+      "properties": {
+        "numericId": { "type": "integer" },
+        "channelName": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "senderId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "content": { "type": "string", "minLength": 1, "maxLength": 4000 },
+        "replyToId": { "type": "string", "maxLength": 128 },
+        "attachmentFileId": { "type": "string", "maxLength": 128 },
+        "isAnnouncement": { "type": "boolean" },
+        "reactions": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["numericId", "channelName", "senderId", "content", "isAnnouncement", "reactions", "createdAt", "updatedAt"]
+    },
+    "Meeting": {
+      "title": "Meeting",
+      "description": "Scheduled or live WebRTC meeting linked to a room.",
+      "type": "object",
+      "properties": {
+        "numericId": { "type": "integer" },
+        "meetingSlug": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "scopeType": { "type": "string", "enum": ["leader", "club", "team"] },
+        "scopeId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "hostId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "scheduledFor": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "status": { "type": "string", "enum": ["scheduled", "live", "ended"] },
+        "visibility": { "type": "string", "enum": ["verified"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["numericId", "meetingSlug", "scopeType", "scopeId", "title", "hostId", "scheduledFor", "status", "visibility", "createdAt", "updatedAt"]
+    },
+    "Notification": {
+      "title": "Notification",
+      "description": "User-scoped notification record.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "type": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "body": { "type": "string", "maxLength": 1000 },
+        "linkType": { "type": "string", "maxLength": 64 },
+        "linkId": { "type": "string", "maxLength": 128 },
+        "isRead": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "type", "title", "body", "isRead", "createdAt"]
+    },
+    "Report": {
+      "title": "Report",
+      "description": "Moderation report filed by a verified student.",
+      "type": "object",
+      "properties": {
+        "reporterId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "targetType": { "type": "string", "enum": ["user", "post", "club", "room"] },
+        "targetId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "reason": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "status": { "type": "string", "enum": ["open", "resolved", "dismissed"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["reporterId", "targetType", "targetId", "reason", "status", "createdAt", "updatedAt"]
+    },
+    "RoomAccessRequest": {
+      "title": "RoomAccessRequest",
+      "description": "Student request for club or team creation permissions.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "requestType": { "type": "string", "enum": ["club", "team", "both"] },
+        "reason": { "type": "string", "maxLength": 1000 },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "reviewedBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "requestType", "reason", "status", "createdAt", "updatedAt"]
+    },
+    "AdminLog": {
+      "title": "AdminLog",
+      "description": "Immutable administrator audit log entry.",
+      "type": "object",
+      "properties": {
+        "adminId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "action": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "targetType": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "targetId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "details": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["adminId", "action", "targetType", "targetId", "details", "createdAt"]
+    },
+    "UploadedFileMeta": {
+      "title": "UploadedFileMeta",
+      "description": "Compact metadata for uploaded binary files (binary bytes stored separately).",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "category": { "type": "string", "enum": ["id_card", "certificate", "avatar", "post_media", "room_icon", "room_file"] },
+        "visibility": { "type": "string", "enum": ["admin_only", "public_verified", "room_member", "owner"] },
+        "roomType": { "type": "string", "maxLength": 32 },
+        "roomId": { "type": "string", "maxLength": 128 },
+        "originalName": { "type": "string", "minLength": 1, "maxLength": 240 },
+        "mimeType": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "sizeBytes": { "type": "integer" },
+        "storageKey": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "category", "visibility", "originalName", "mimeType", "sizeBytes", "storageKey", "createdAt"]
     }
   },
   "firestore": {
-    "/users/{userId}": {
-      "schema": { "$ref": "#/entities/StudentPublicProfile" },
-      "description": "Public student profile metadata keyed by Firebase Auth UID."
-    },
-    "/users/{userId}/private/{docId}": {
-      "schema": { "$ref": "#/entities/StudentPrivateAccount" },
-      "description": "Isolated PII subcollection (email, PRN) readable and writable only by owner or admin."
-    },
-    "/verifications/{userId}": {
-      "schema": { "$ref": "#/entities/StudentVerification" },
-      "description": "Student ID verification submission and review status keyed by Firebase Auth UID."
-    }
+    "/users/{userId}": { "schema": { "$ref": "#/entities/StudentPublicProfile" }, "description": "Public student profile metadata without PII." },
+    "/users/{userId}/private/{docId}": { "schema": { "$ref": "#/entities/StudentPrivateAccount" }, "description": "Owner/admin-only PII (email, PRN, notification preferences)." },
+    "/users/{userId}/memberships/{membershipId}": { "schema": { "$ref": "#/entities/UserRoomMembershipIndex" }, "description": "Per-user room membership index." },
+    "/verifications/{userId}": { "schema": { "$ref": "#/entities/StudentVerification" }, "description": "Student ID verification submission and review status." },
+    "/certificates/{certId}": { "schema": { "$ref": "#/entities/Certificate" }, "description": "Student certificates metadata." },
+    "/posts/{postId}": { "schema": { "$ref": "#/entities/CommunityPost" }, "description": "Verified student community feed posts." },
+    "/postLikes/{likeId}": { "schema": { "$ref": "#/entities/PostLike" }, "description": "Post like toggle records." },
+    "/savedPosts/{saveId}": { "schema": { "$ref": "#/entities/SavedPost" }, "description": "Owner-only saved posts." },
+    "/comments/{commentId}": { "schema": { "$ref": "#/entities/PostComment" }, "description": "Comments on community posts." },
+    "/connections/{connId}": { "schema": { "$ref": "#/entities/Connection" }, "description": "Student connection requests and status." },
+    "/followers/{followId}": { "schema": { "$ref": "#/entities/Follower" }, "description": "Student follow graph." },
+    "/directMessages/{dmId}": { "schema": { "$ref": "#/entities/DirectMessage" }, "description": "Private 1-to-1 direct messages." },
+    "/leaderRooms/{roomId}": { "schema": { "$ref": "#/entities/LeaderRoom" }, "description": "Leader collaboration rooms." },
+    "/leaderRooms/{roomId}/members/{memberId}": { "schema": { "$ref": "#/entities/UserRoomMembershipIndex" }, "description": "Members of a leader room." },
+    "/leaderRooms/{roomId}/channels/{channelId}": { "schema": { "$ref": "#/entities/RoomChannel" }, "description": "Channels inside a leader room." },
+    "/leaderRooms/{roomId}/messages/{msgId}": { "schema": { "$ref": "#/entities/RoomMessage" }, "description": "Messages inside a leader room." },
+    "/clubRooms/{clubId}": { "schema": { "$ref": "#/entities/ClubRoom" }, "description": "Campus club rooms." },
+    "/clubRooms/{clubId}/members/{memberId}": { "schema": { "$ref": "#/entities/UserRoomMembershipIndex" }, "description": "Members of a club room." },
+    "/clubRooms/{clubId}/events/{eventId}": { "schema": { "$ref": "#/entities/ClubEvent" }, "description": "Club events." },
+    "/clubRooms/{clubId}/registrations/{regId}": { "schema": { "$ref": "#/entities/Follower" }, "description": "Registrations for club events." },
+    "/clubRooms/{clubId}/messages/{msgId}": { "schema": { "$ref": "#/entities/RoomMessage" }, "description": "Messages inside a club room." },
+    "/teamRooms/{teamId}": { "schema": { "$ref": "#/entities/TeamRoom" }, "description": "Temporary project team rooms." },
+    "/teamRooms/{teamId}/members/{memberId}": { "schema": { "$ref": "#/entities/UserRoomMembershipIndex" }, "description": "Members of a team room." },
+    "/teamRooms/{teamId}/tasks/{taskId}": { "schema": { "$ref": "#/entities/TeamTask" }, "description": "Tasks inside a team room." },
+    "/teamRooms/{teamId}/messages/{msgId}": { "schema": { "$ref": "#/entities/RoomMessage" }, "description": "Messages inside a team room." },
+    "/meetings/{meetingSlug}": { "schema": { "$ref": "#/entities/Meeting" }, "description": "Video meetings metadata." },
+    "/meetings/{meetingSlug}/messages/{msgId}": { "schema": { "$ref": "#/entities/RoomMessage" }, "description": "Chat messages inside a meeting." },
+    "/notifications/{notifId}": { "schema": { "$ref": "#/entities/Notification" }, "description": "User-scoped notifications." },
+    "/reports/{reportId}": { "schema": { "$ref": "#/entities/Report" }, "description": "Moderation reports." },
+    "/roomAccessRequests/{reqId}": { "schema": { "$ref": "#/entities/RoomAccessRequest" }, "description": "Requests for club/team creation permissions." },
+    "/adminLogs/{logId}": { "schema": { "$ref": "#/entities/AdminLog" }, "description": "Admin audit logs." },
+    "/uploadedFiles/{fileId}": { "schema": { "$ref": "#/entities/UploadedFileMeta" }, "description": "Uploaded file metadata records." }
   }
 }

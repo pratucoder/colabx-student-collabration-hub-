@@ -14,7 +14,7 @@ import {
   X,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext.tsx';
-import { apiFetch, protectedFileUrl } from '../../lib/api.ts';
+import { apiFetch, apiFormFetch, protectedFileUrl } from '../../lib/api.ts';
 import type { ChatMessage, MeetingItem, PublicStudent } from '../../types/campus.ts';
 import { Avatar } from '../shared/Avatar.tsx';
 import { VideoMeetingRoom } from './VideoMeetingRoom.tsx';
@@ -191,11 +191,7 @@ export const LeaderRoomsView: React.FC<{ initialRoomId?: number | null }> = ({ i
     fd.append('allowMemberInvites', String(allowMemberInvites));
     if (iconFile) fd.append('icon', iconFile);
 
-    const res = await fetch('/api/leader-rooms', {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${token}` },
-      body: fd,
-    });
+    const res = await apiFormFetch('/api/leader-rooms', token, fd);
     const data = await res.json();
     if (res.ok) {
       setShowCreate(false);
@@ -275,12 +271,14 @@ export const LeaderRoomsView: React.FC<{ initialRoomId?: number | null }> = ({ i
     if (replyTo) fd.append('replyToId', String(replyTo.id));
     if (msgFile) fd.append('file', msgFile);
 
-    const res = await fetch(`/api/leader-rooms/${selectedRoomId}/messages`, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${token}` },
-      body: fd,
-    });
+    const res = await apiFormFetch(`/api/leader-rooms/${selectedRoomId}/messages`, token, fd);
     if (res.ok) {
+      const data = await res.json().catch(() => ({}));
+      if (data.message) {
+        setMessages((prev) =>
+          prev.some((m) => m.id === data.message.id) ? prev : [...prev, data.message as ChatMessage]
+        );
+      }
       setMsgText('');
       setMsgFile(null);
       setReplyTo(null);

@@ -1,11 +1,21 @@
 import React, { useState } from 'react';
-import { AlertCircle, Clock, FileUp, LogOut, RefreshCw, ShieldAlert } from 'lucide-react';
+import { AlertCircle, Clock, FileUp, LogOut, Mail, RefreshCw, ShieldAlert } from 'lucide-react';
+import { doc, getDoc, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
 import { useAuth } from '../context/AuthContext.tsx';
-import { syncStudentToFirestore } from '../lib/firebase.ts';
+import { auth, firestoreDb } from '../lib/firebase.ts';
+import { defaultNotificationPrefs, uidToNumericId, uploadBinaryFile } from '../lib/firestoreCore.ts';
 
 export const VerificationGate: React.FC = () => {
-  const { user, profile, latestVerification, needsRegistration, token, setSessionFromAuthResponse, refreshMe, signOut } =
-    useAuth();
+  const {
+    user,
+    profile,
+    latestVerification,
+    needsRegistration,
+    emailUnverified,
+    refreshMe,
+    resendVerificationEmail,
+    signOut,
+  } = useAuth();
 
   const [fullName, setFullName] = useState(profile?.fullName || latestVerification?.submittedName || '');
   const [collegeName, setCollegeName] = useState(profile?.collegeName || latestVerification?.submittedCollege || '');
@@ -14,44 +24,108 @@ export const VerificationGate: React.FC = () => {
   const [prnNumber, setPrnNumber] = useState(profile?.prnNumber || latestVerification?.submittedPrn || '');
   const [idCardFile, setIdCardFile] = useState<File | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+    setNotice(null);
     if (!idCardFile) {
       setError('Please upload your College ID Card.');
       return;
     }
+    const fbUser = auth.currentUser;
+    if (!fbUser || !fbUser.emailVerified) {
+      setError('Please verify your email address before submitting your College ID.');
+      return;
+    }
     setBusy(true);
     try {
-      const fd = new FormData();
-      fd.append('fullName', fullName);
-      fd.append('collegeName', collegeName);
-      fd.append('branch', branch);
-      fd.append('academicYear', academicYear);
-      fd.append('prnNumber', prnNumber);
-      fd.append('idCard', idCardFile);
+      const uid = fbUser.uid;
+      const uploaded = await uploadBinaryFile(idCardFile, 'id_card', 'admin_only');
+      const userRef = doc(firestoreDb, 'users', uid);
+      const userSnap = await getDoc(userRef);
 
-      const endpoint = needsRegistration
-        ? '/api/auth/complete-registration'
-        : '/api/auth/resubmit-verification';
-      const res = await fetch(endpoint, {
-        method: 'POST',
-        headers: token ? { Authorization: `Bearer ${token}` } : {},
-        body: fd,
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error((data as { error?: string }).error || `Submission failed (${res.status}).`);
-      await syncStudentToFirestore({
-        fullName: fullName.trim(),
-        email: user?.email || '',
-        collegeName: collegeName.trim(),
-        branch: branch.trim(),
-        academicYear,
-        prnNumber: prnNumber.trim(),
-      }).catch((fsErr) => console.warn('Firestore sync notice:', fsErr));
-      setSessionFromAuthResponse({ ...data, needsRegistration: false });
+      if (!userSnap.exists()) {
+        await setDoc(userRef, {
+          uid,
+          numericId: uidToNumericId(uid),
+          fullName: fullName.trim().slice(0, 120),
+          collegeName: collegeName.trim().slice(0, 160),
+          branch: branch.trim().slice(0, 120),
+          academicYear: academicYear.slice(0, 60),
+          verificationStatus: 'pending',
+          role: 'student',
+          isSuspended: false,
+          isClubLeaderVerified: false,
+          isGlobalClubLeader: false,
+          canCreateClub: false,
+          canCreateTeam: false,
+          visibility: 'pending',
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        await updateDoc(userRef, {
+          fullName: fullName.trim().slice(0, 120),
+          collegeName: collegeName.trim().slice(0, 160),
+          branch: branch.trim().slice(0, 120),
+          academicYear: academicYear.slice(0, 60),
+          updatedAt: serverTimestamp(),
+        });
+      }
+
+      const privRef = doc(firestoreDb, 'users', uid, 'private', 'account');
+      const privSnap = await getDoc(privRef);
+      if (!privSnap.exists()) {
+        await setDoc(privRef, {
+          uid,
+          email: (user?.email || fbUser.email || '').slice(0, 254),
+          prnNumber: prnNumber.trim().slice(0, 64),
+          notificationPrefs: defaultNotificationPrefs(),
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        await updateDoc(privRef, {
+          email: (user?.email || fbUser.email || '').slice(0, 254),
+          prnNumber: prnNumber.trim().slice(0, 64),
+          updatedAt: serverTimestamp(),
+        });
+      }
+
+      const verifRef = doc(firestoreDb, 'verifications', uid);
+      const verifSnap = await getDoc(verifRef);
+      if (!verifSnap.exists()) {
+        await setDoc(verifRef, {
+          userId: uid,
+          submittedName: fullName.trim().slice(0, 120),
+          submittedPrn: prnNumber.trim().slice(0, 64),
+          submittedCollege: collegeName.trim().slice(0, 160),
+          submittedBranch: branch.trim().slice(0, 120),
+          submittedYear: academicYear.slice(0, 60),
+          idCardFileId: uploaded.storageKey,
+          status: 'pending',
+          statusMessage: 'Your College ID card is queued for administrator review.',
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        await updateDoc(verifRef, {
+          submittedName: fullName.trim().slice(0, 120),
+          submittedPrn: prnNumber.trim().slice(0, 64),
+          submittedCollege: collegeName.trim().slice(0, 160),
+          submittedBranch: branch.trim().slice(0, 120),
+          submittedYear: academicYear.slice(0, 60),
+          idCardFileId: uploaded.storageKey,
+          status: 'pending',
+          statusMessage: 'Resubmitted for administrator review.',
+          updatedAt: serverTimestamp(),
+        });
+      }
+
+      await refreshMe();
       setIdCardFile(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to submit verification.');
@@ -91,7 +165,36 @@ export const VerificationGate: React.FC = () => {
         </div>
 
         <div className="mt-6 rounded-xl border border-slate-200 bg-white p-8 dark:border-slate-800 dark:bg-slate-900">
-          {isPending && (
+          {emailUnverified && (
+            <div>
+              <div className="flex items-center gap-3 text-indigo-900 dark:text-blue-400">
+                <Mail className="h-6 w-6" />
+                <h1 className="font-display text-2xl font-bold text-slate-950 dark:text-white">
+                  Verify Your Email Address
+                </h1>
+              </div>
+              <p className="mt-3 text-sm leading-relaxed text-slate-600 dark:text-slate-300">
+                We sent a verification link to <strong>{user?.email}</strong>. Click the link in your inbox, then press <strong>Check Status</strong> to complete your student profile in Firestore.
+              </p>
+              {notice && (
+                <div className="mt-4 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
+                  {notice}
+                </div>
+              )}
+              <button
+                type="button"
+                onClick={async () => {
+                  await resendVerificationEmail().catch(() => {});
+                  setNotice('Verification email resent. Please check your inbox.');
+                }}
+                className="mt-5 rounded-lg bg-indigo-900 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700 cursor-pointer dark:bg-blue-600"
+              >
+                Resend Verification Email
+              </button>
+            </div>
+          )}
+
+          {!emailUnverified && isPending && (
             <div>
               <div className="flex items-center gap-3 text-amber-700 dark:text-amber-400">
                 <Clock className="h-6 w-6" />
@@ -133,7 +236,7 @@ export const VerificationGate: React.FC = () => {
             </div>
           )}
 
-          {(isRejected || needsRegistration) && (
+          {!emailUnverified && (isRejected || needsRegistration) && (
             <div>
               {isRejected ? (
                 <div className="rounded-lg border border-red-200 bg-red-50 p-5 dark:border-red-900/50 dark:bg-red-950/40">

@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Calendar, FileText, Lock, Megaphone, Plus, Send, Users, Video } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext.tsx';
-import { apiFetch, protectedFileUrl } from '../../lib/api.ts';
+import { apiFetch, apiFormFetch, protectedFileUrl } from '../../lib/api.ts';
 import type { ChatMessage, MeetingItem, PublicStudent } from '../../types/campus.ts';
 import { Avatar } from '../shared/Avatar.tsx';
 import { VideoMeetingRoom } from './VideoMeetingRoom.tsx';
@@ -160,11 +160,7 @@ export const ClubRoomsView: React.FC = () => {
       fd.append('tags', tagsInput);
       if (logoFile) fd.append('logo', logoFile);
 
-      const res = await fetch('/api/clubs', {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${token}` },
-        body: fd,
-      });
+      const res = await apiFormFetch('/api/clubs', token, fd);
       const text = await res.text();
       let data: { error?: string; club?: ClubSummary } = {};
       try {
@@ -246,15 +242,27 @@ export const ClubRoomsView: React.FC = () => {
     fd.append('channelName', isAnnouncement ? 'announcements' : 'general');
     if (docFile) fd.append('file', docFile);
 
-    const res = await fetch(`/api/clubs/${selectedClubId}/messages`, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${token}` },
-      body: fd,
-    });
+    const res = await apiFormFetch(`/api/clubs/${selectedClubId}/messages`, token, fd);
     if (res.ok) {
+      const data = await res.json().catch(() => ({}));
+      if (data.message) {
+        setDetail((prev) =>
+          prev
+            ? {
+                ...prev,
+                messages: prev.messages.some((m) => m.id === data.message.id)
+                  ? prev.messages
+                  : [...prev.messages, data.message as ChatMessage],
+              }
+            : prev
+        );
+      }
       setMsgText('');
       setDocFile(null);
       setIsAnnouncement(false);
+    } else {
+      const data = await res.json().catch(() => ({}));
+      setError(data.error || 'Could not send club message.');
     }
   };
 

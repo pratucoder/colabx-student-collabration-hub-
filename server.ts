@@ -1,14 +1,23 @@
 import 'dotenv/config';
+import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import express from 'express';
-import { ensureUploadDir } from './src/server/security.ts';
+import multer from 'multer';
+import { requireAuth, type AuthRequest } from './src/server/authMiddleware.ts';
+import {
+  ensureUploadDir,
+  isAllowedDocumentOrImage,
+  rateLimit,
+  resolveSafeStoragePath,
+  saveUploadedBuffer,
+} from './src/server/security.ts';
 import { wsHub } from './src/server/wsHub.ts';
-import { authRouter } from './src/server/routes/authRoutes.ts';
-import { profileFeedRouter } from './src/server/routes/profileAndFeedRoutes.ts';
-import { networkRouter } from './src/server/routes/networkRoutes.ts';
-import { roomsMeetingsRouter } from './src/server/routes/roomsAndMeetingsRoutes.ts';
-import { adminRouter } from './src/server/routes/adminRoutes.ts';
+
+const upload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 8 * 1024 * 1024 },
+});
 
 async function startServer() {
   ensureUploadDir();
@@ -19,14 +28,44 @@ async function startServer() {
   app.use(express.urlencoded({ extended: true, limit: '2mb' }));
 
   app.get('/api/health', (_req, res) => {
-    res.json({ ok: true });
+    res.json({ ok: true, storage: 'firebase-firestore' });
   });
 
-  app.use('/api/auth', authRouter);
-  app.use('/api', profileFeedRouter);
-  app.use('/api', networkRouter);
-  app.use('/api', roomsMeetingsRouter);
-  app.use('/api/admin', adminRouter);
+  // Binary file upload handler (metadata is persisted in Firestore on the client)
+  app.post(
+    '/api/files/upload',
+    rateLimit(40, 60 * 1000),
+    requireAuth,
+    upload.single('file'),
+    (req: AuthRequest, res) => {
+      const file = req.file;
+      if (!file) {
+        return res.status(400).json({ error: 'File is required.' });
+      }
+      if (!isAllowedDocumentOrImage(file.mimetype)) {
+        return res.status(400).json({ error: 'Supported file types: JPG, PNG, WEBP, or PDF.' });
+      }
+      const storageKey = saveUploadedBuffer(file.buffer, file.originalname);
+      return res.status(201).json({
+        storageKey,
+        originalName: file.originalname,
+        mimeType: file.mimetype,
+        sizeBytes: file.size,
+      });
+    }
+  );
+
+  app.get('/api/files/:key', requireAuth, (req: AuthRequest, res) => {
+    const key = String(req.params.key || '').trim();
+    if (!/^[a-zA-Z0-9._\-]+$/.test(key)) {
+      return res.status(400).json({ error: 'Invalid file key.' });
+    }
+    const filePath = resolveSafeStoragePath(key);
+    if (!filePath || !fs.existsSync(filePath)) {
+      return res.status(404).json({ error: 'File not found.' });
+    }
+    return res.sendFile(filePath);
+  });
 
   app.use((err: unknown, _req: express.Request, res: express.Response, next: express.NextFunction) => {
     if (!err) return next();

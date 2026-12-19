@@ -12,7 +12,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext.tsx';
-import { apiFetch, protectedFileUrl } from '../../lib/api.ts';
+import { apiFetch, apiFormFetch, protectedFileUrl } from '../../lib/api.ts';
 import type { CertificateItem, ProjectEntry, PublicStudent, StudentProfile } from '../../types/campus.ts';
 import { Avatar } from '../shared/Avatar.tsx';
 
@@ -168,11 +168,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ studentId, onBackToOwn
     setErrorMsg(null);
     const fd = new FormData();
     fd.append('avatar', file);
-    const res = await fetch('/api/profile/avatar', {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${token}` },
-      body: fd,
-    });
+    const res = await apiFormFetch('/api/profile/avatar', token, fd);
     if (res.ok) {
       await refreshMe();
       await loadData();
@@ -192,11 +188,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ studentId, onBackToOwn
     fd.append('issueDate', certDate);
     fd.append('description', certDesc);
     fd.append('file', certFile);
-    const res = await fetch('/api/certificates', {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${token}` },
-      body: fd,
-    });
+    const res = await apiFormFetch('/api/certificates', token, fd);
     if (res.ok) {
       setShowCertModal(false);
       setCertTitle('');
