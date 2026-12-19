@@ -2,7 +2,6 @@ import 'dotenv/config';
 import http from 'node:http';
 import path from 'node:path';
 import express from 'express';
-import { createServer as createViteServer } from 'vite';
 import { ensureUploadDir } from './src/server/security.ts';
 import { wsHub } from './src/server/wsHub.ts';
 import { authRouter } from './src/server/routes/authRoutes.ts';
@@ -38,10 +37,15 @@ async function startServer() {
     return res.status(anyErr.status || 400).json({ error: anyErr.message || 'Request failed.' });
   });
 
+  app.use('/api', (_req, res) => {
+    res.status(404).json({ error: 'API endpoint not found.' });
+  });
+
   const server = http.createServer(app);
   wsHub.attach(server);
 
   if (process.env.NODE_ENV !== 'production') {
+    const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: { middlewareMode: true },
       appType: 'spa',
