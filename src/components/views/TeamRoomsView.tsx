@@ -956,7 +956,7 @@ export const TeamRoomsView: React.FC<{ initialTeamId?: number | null }> = ({ ini
 
       {/* Create Team Modal */}
       {showCreate && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-slate-950/60 p-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto border-[#1d0f2b] bg-slate-950/60 p-4">
           <form
             onSubmit={handleCreateTeam}
             className="w-full max-w-lg space-y-3.5 rounded-xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900"
